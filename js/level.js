@@ -11,6 +11,8 @@ const FIRE_WARN = 40; // al final del apagado la brasa crece: aviso de que vuelv
 //   checkpoints:  [x, yDeLaSuperficie]
 //   enemies:      [tipo, x, y, { health, elite }]
 //   collectibles: [tipo, x, y]
+//   ambience:     bucle de fondo: 'drip', 'office', 'servers' o 'sewer' (AMBIENCE_FILES en sound.js)
+//   par:          segundos de referencia para la nota del nivel (opcional)
 //   boss:         { type, x, y, arenaX, rivalChance? }  la arena va de arenaX a arenaX + 960;
 //                 rivalChance = probabilidad de que lo sustituya un rival (BossRival)
 class Level {
@@ -35,6 +37,8 @@ class Level {
         this.collectibles = data.collectibles.map(([type, x, y]) => ({ type, x, y }));
         this.boss = data.boss || null;
         this.flood = data.flood || null;
+        this.ambience = data.ambience; // bucle de fondo (AMBIENCE_FILES en sound.js)
+        this.par = data.par; // tiempo de referencia (s) para la nota; sin él lo calcula Game.parTime
         this.leftWall = 0;
     }
 
@@ -127,6 +131,7 @@ const levels = [
     new Level({
         name: 'Nivel 1: El Baño',
         background: 'bg_01',
+        ambience: 'drip',
         width: 2880,
         spawn: [80, 530],
         exit: [2800, 570],
@@ -156,6 +161,7 @@ const levels = [
     new Level({
         name: 'Nivel 2: La Escalada',
         background: 'bg_02',
+        ambience: 'office',
         width: 3360,
         spawn: [80, 530],
         exit: [3280, 570],
@@ -186,6 +192,7 @@ const levels = [
     new Level({
         name: 'Nivel 3: Página No Encontrada',
         background: 'bg_03',
+        ambience: 'servers',
         width: 2880,
         spawn: [80, 530],
         exit: [2800, 570],
@@ -216,6 +223,7 @@ const levels = [
     new Level({
         name: 'Nivel 4: El Desagüe',
         background: 'bg_04',
+        ambience: 'sewer',
         width: 3840,
         spawn: [80, 530],
         exit: [3760, 570],
@@ -249,6 +257,7 @@ const levels = [
     new Level({
         name: 'Nivel 5: Código Espagueti',
         background: 'bg_05',
+        ambience: 'servers',
         width: 2880,
         spawn: [80, 530],
         exit: [2810, 570],

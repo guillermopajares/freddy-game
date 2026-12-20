@@ -26,11 +26,28 @@ const ACHIEVEMENTS = {
     speedrun: 'Con prisa: nivel 1 en menos de 60 segundos',
     hardWin: 'Senior: gana la partida en Difícil',
     bossRival: 'Sin rencores: derrota a un compañero rival',
+    rankS: 'Matrícula de honor: saca una S en un nivel',
+    parry: 'Devuelto al remitente: devuelve 10 proyectiles con el desatascador',
 };
+
+// Nota del nivel (S-D) y puntos extra que da. Pesos: objetos 40, sin daño 30, tiempo 20, combo 10.
+const GRADES = ['D', 'C', 'B', 'A', 'S'];
+const GRADE_BONUS = { S: 1000, A: 500, B: 250, C: 100, D: 0 };
+
+// collected/total: objetos que cuentan para las estrellas · hits: golpes recibidos · seconds/par: tiempo y su
+// referencia · maxCombo: mejor combo del nivel.
+function levelGrade({ collected, total, hits, seconds, par, maxCombo }) {
+    const items = total > 0 ? 40 * Math.min(1, collected / total) : 40;
+    const damage = Math.max(0, 30 - 10 * hits);
+    const time = seconds <= par ? 20 : Math.max(0, 20 * (1 - (seconds - par) / par));
+    const combo = 2 * Math.min(maxCombo, 5);
+    const points = items + damage + time + combo;
+    return points >= 90 ? 'S' : points >= 75 ? 'A' : points >= 55 ? 'B' : points >= 35 ? 'C' : 'D';
+}
 
 // cabinet: 'auto' | 'full' | 'compact' | 'off' (mueble de recreativa); crt: líneas y reflejo del cristal
 const DEFAULT_SETTINGS = {
-    volume: 70, shake: true, flash: true, difficulty: 'normal', character: 'freddy', cabinet: 'auto', crt: true,
+    volume: 70, music: 70, sfx: 80, shake: true, flash: true, difficulty: 'normal', character: 'freddy', cabinet: 'auto', crt: true,
 };
 
 class Progress {
@@ -45,8 +62,8 @@ class Progress {
             achievements: {},
             ranking: [],        // copia local: se muestra si la API no contesta
             playerName: '',     // último nombre usado, para no reescribirlo cada partida
-            stats: { stomps: 0 },
             ...saved,
+            stats: { stomps: 0, parries: 0, ...(saved.stats || {}) }, // contadores nuevos en guardados viejos
             settings: { ...DEFAULT_SETTINGS, ...defaults, ...(saved.settings || {}) },
         };
     }
@@ -81,9 +98,12 @@ class Progress {
         return true;
     }
 
-    recordLevel(index, stars, seconds) {
+    // grade: nota del nivel; se guarda la mejor (sin nota previa, la nueva).
+    recordLevel(index, stars, seconds, grade) {
         const best = this.data.best[index] || { stars: 0, time: Infinity };
+        const bestGrade = GRADES.indexOf(grade) > GRADES.indexOf(best.grade) ? grade : best.grade;
         this.data.best[index] = { stars: Math.max(best.stars, stars), time: Math.min(best.time, seconds) };
+        if (bestGrade) this.data.best[index].grade = bestGrade;
         this.data.unlocked = Math.max(this.data.unlocked, index + 2);
         this.save();
         return this.data.best[index];
@@ -106,4 +126,4 @@ class Progress {
     }
 }
 
-if (typeof module !== 'undefined') module.exports = { Progress, ACHIEVEMENTS, DIFFICULTY, RANKING_SIZE, NAME_MAX };
+if (typeof module !== 'undefined') module.exports = { Progress, ACHIEVEMENTS, DIFFICULTY, RANKING_SIZE, NAME_MAX, levelGrade, GRADE_BONUS };

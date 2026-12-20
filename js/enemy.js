@@ -29,6 +29,8 @@ class Enemy {
         this.rest = 1; // >1: el cooldown baja más despacio (jefes en Fácil, ver DIFFICULTY.bossRest)
         this.restAcc = 0;
         this.hitTimer = 0;
+        this.alertTimer = 0; // «!» sobre la cabeza al detectar a Freddy
+        this.alertCooldown = 0; // para no avisar a cada paso que entra y sale de rango
         this.stun = 0;
         this.dying = false;
         this.markedForDeletion = false;
@@ -72,9 +74,19 @@ class Enemy {
 
     onHit() {}
 
+    // Aviso de que ha visto a Freddy: un «!» medio segundo y un pitido, como mucho cada 3 s.
+    raiseAlert() {
+        if (this.alertCooldown > 0 || this.isBoss) return;
+        this.alertTimer = 30;
+        this.alertCooldown = 180;
+        Sound.play('alert', { x: this.x + this.width / 2 });
+    }
+
     update(player, level, game) {
         this.stateTime++;
         if (this.hitTimer > 0) this.hitTimer--;
+        if (this.alertTimer > 0) this.alertTimer--;
+        if (this.alertCooldown > 0) this.alertCooldown--;
 
         if (this.dying) {
             if (this.stateTime > (this.isBoss ? 150 : 60)) this.markedForDeletion = true;
@@ -142,7 +154,7 @@ class Enemy {
                 sx - size / 2, sy - size / 2, Math.cos(a), type, Math.sin(a) * speed
             ));
         }
-        Sound.play('enemyShot');
+        Sound.play('enemyShot', { x: sx });
     }
 
     getFrame(sheet) {
@@ -170,6 +182,20 @@ class Enemy {
         }
         sheet.draw(ctx, name, frame, cx, bottom, this.scale, this.mirror ? this.facing : 1);
         ctx.restore();
+
+        if (this.alertTimer > 0 && !this.dying) {
+            // Salta un poco al aparecer
+            const pop = this.alertTimer > 24 ? (30 - this.alertTimer) * 2 : 12;
+            ctx.save();
+            ctx.font = 'bold 30px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.lineWidth = 5;
+            ctx.strokeStyle = '#000';
+            ctx.fillStyle = '#ff1744';
+            ctx.strokeText('!', cx, this.y - 8 - pop);
+            ctx.fillText('!', cx, this.y - 8 - pop);
+            ctx.restore();
+        }
 
         if (!this.isBoss && !this.dying && this.health < this.maxHealth) {
             const barWidth = 44;
@@ -232,6 +258,7 @@ class CodeBug extends Enemy {
             this.velocityX = 0;
         } else if (sameLevel && Math.abs(dx) < 280) {
             this.facePlayer(player);
+            if (this.state === 'walk') this.raiseAlert();
             this.setState('run');
             this.velocityX = 2.2 * this.speedMul * this.facing;
         } else if (this.canJumpTo(player, dx)) {
@@ -309,6 +336,8 @@ class Error404 extends Enemy {
             if (this.stateTime === 12) this.shoot(player, game, this.elite ? 3 : 1, 0.2);
             if (this.stateTime >= 24) this.setState('walk');
         } else if (Math.hypot(dx, player.y - this.y) < this.range) {
+            if (!this.inRange) this.raiseAlert();
+            this.inRange = true;
             this.setState('walk');
             this.velocityX = Math.abs(dx) > 120 ? 0.8 * this.facing : 0;
             if (this.cooldown === 0) {
@@ -316,6 +345,7 @@ class Error404 extends Enemy {
                 this.cooldown = this.elite ? 100 : 140;
             }
         } else {
+            this.inRange = false;
             this.setState('walk');
             this.velocityX = 0;
         }

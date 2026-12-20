@@ -140,6 +140,105 @@ describe('Player', () => {
         run(player, input, 2, level);
         expect(player.crouching).toBe(true);
     });
+
+    // Pulsa golpe, deja pasar el swing y la espera; landed = el juego avisa de que acertó.
+    function swing(landed) {
+        input.pressed.add('melee');
+        run(player, input, 1, level);
+        const step = player.comboStep;
+        const damage = player.meleeDamage;
+        if (landed) player.meleeLanded();
+        run(player, input, 30, level);
+        return { step, damage };
+    }
+
+    test('los golpes que aciertan encadenan hasta el remate, que pega más', () => {
+        const first = swing(true);
+        const second = swing(true);
+        const third = swing(true);
+        expect([first.step, second.step, third.step]).toEqual([1, 2, 3]);
+        expect(third.damage).toBe(first.damage + 2);
+        expect(swing(false).step).toBe(1); // tras el remate empieza otra cadena
+    });
+
+    test('un golpe al aire o esperar demasiado reinicia la cadena', () => {
+        swing(false);
+        expect(swing(true).step).toBe(1);
+        run(player, input, 60, level); // se pasa la ventana
+        expect(swing(true).step).toBe(1);
+    });
+
+    test('el golpe pulsado un poco antes de tiempo no se pierde', () => {
+        input.pressed.add('melee');
+        run(player, input, 1, level);
+        player.meleeLanded();
+        run(player, input, 15, level);
+        input.pressed.add('melee'); // aún en espera: se recuerda
+        run(player, input, 10, level);
+        expect(player.comboStep).toBe(2);
+    });
+
+    test('picado: abajo en el aire cae rápido y avisa al aterrizar', () => {
+        input.down.add('jump');
+        input.pressed.add('jump');
+        run(player, input, 10, level);
+        input.down.delete('jump');
+        input.pressed.add('down');
+        run(player, input, 1, level);
+        expect(player.pounding).toBe(true);
+        expect(player.velocityY).toBeGreaterThanOrEqual(15);
+        let pounded = false;
+        for (let i = 0; i < 30 && !pounded; i++) {
+            run(player, input, 1, level);
+            pounded = player.pounded;
+        }
+        expect(pounded).toBe(true);
+        expect(player.pounding).toBe(false);
+        run(player, input, 1, level);
+        expect(player.pounded).toBe(false); // solo un frame
+    });
+
+    test('pegado a una pared y empujando hacia ella cae despacio', () => {
+        const wall = { x: 200, y: 0, width: 100, height: 720, ground: true };
+        level.platforms = [GROUND, wall];
+        player.x = 200 - player.width;
+        player.y = 100;
+        player.velocityY = 10;
+        input.down.add('right');
+        run(player, input, 3, level);
+        expect(player.touchingWall).toBe(1);
+        expect(player.velocityY).toBeLessThanOrEqual(3.5); // 3 + gravedad del frame
+        expect(player.wallSliding).toBe(true);
+    });
+
+    test('mantener el salto flota un poco en la cima sin pasarse de altura', () => {
+        const floor = player.y;
+        input.down.add('jump');
+        input.pressed.add('jump');
+        let top = floor, airborne = 0;
+        for (let i = 0; i < 80; i++) {
+            run(player, input, 1, level);
+            top = Math.min(top, player.y);
+            if (!player.onGround) airborne++;
+            else if (airborne) break;
+        }
+        expect(floor - top).toBeLessThan(160);
+        expect(airborne).toBeGreaterThan(48); // 48 frames: salto completo sin flotar
+    });
+
+    test('estira al saltar y aplasta al aterrizar de una caída larga', () => {
+        input.pressed.add('jump');
+        run(player, input, 1, level);
+        expect(player.squash).toBeGreaterThan(0);
+        player.y = 200;
+        player.velocityY = 0;
+        let squashed = false;
+        for (let i = 0; i < 60; i++) {
+            run(player, input, 1, level);
+            if (player.squash < 0) squashed = true;
+        }
+        expect(squashed).toBe(true);
+    });
 });
 
 

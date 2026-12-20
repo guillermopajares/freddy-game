@@ -17,7 +17,6 @@ const ASSET_FILES = {
     david: 'assets/david.jpg',
     juancarlos: 'assets/juancarlos.jpg',
     sergio: 'assets/sergio.jpg',
-    rober: 'assets/rober.jpg',
     alvaro: 'assets/alvaro.jpg',
     tony: 'assets/tony.jpg',
     elena: 'assets/elena.jpg',

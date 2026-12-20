@@ -168,25 +168,6 @@ const CHARACTER_STORY = {
         ending: 'Sergio para el cronómetro: récord personal. Producción vuelve a funcionar ' +
             'y él ya está buscando un atajo más.',
     },
-    rober: {
-        motto: 'Roberto, el rey de los tests unitarios. Ningún bug sobrevive a su cobertura: ágil, rápido y ' +
-            'saltarín, y con la barra llena lanza toda la batería de tests de golpe. Cada bug que tenga ' +
-            'a la vista se pone en rojo... y cae.',
-        rival: [
-            '{player}, tienes cero tests. Esto va a fallar.',
-            'Assert: {player} pierde. Ejecutando...',
-            'Mi cobertura es del 100 %. La tuya, de ninguna.',
-        ],
-        levels: [
-            'Un viernes a las 18:59... y sin tests. Tenía que ser hoy.',
-            'Cada bug que tumbo, un test nuevo para que no vuelva.',
-            '¿Un 404? Eso lo habría pillado un test de integración.',
-            'Que suene la cisterna. Mis tests corren más rápido.',
-            'Código Espagueti: imposible de testear. Lo tumbo a mano.',
-        ],
-        ending: 'Rober añade un último test, lo ve pasar en verde y sonríe. ' +
-            'Ese bug no volverá: ahora está cubierto.',
-    },
     alvaro: {
         motto: 'La gran promesa de la programación, exiliado en el departamento de soporte. Se pasa el día ' +
             'arreglando lo que otros rompen, así que sabe un poco de todo: corre y pega algo más que Freddy ' +

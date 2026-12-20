@@ -1,4 +1,4 @@
-const { Progress, ACHIEVEMENTS, RANKING_SIZE, NAME_MAX } = require('../js/progress.js');
+const { Progress, ACHIEVEMENTS, RANKING_SIZE, NAME_MAX, levelGrade, GRADE_BONUS } = require('../js/progress.js');
 
 function memoryStorage(initial) {
     const data = { ...initial };
@@ -59,5 +59,45 @@ describe('Progress', () => {
         const best = p.recordLevel(0, 1, 70);
         expect(best).toEqual({ stars: 2, time: 70 });
         expect(p.data.unlocked).toBe(2);
+    });
+
+    test('la mejor nota del nivel no empeora', () => {
+        const p = new Progress(memoryStorage());
+        expect(p.recordLevel(0, 2, 90, 'A').grade).toBe('A');
+        expect(p.recordLevel(0, 1, 120, 'C').grade).toBe('A');
+        expect(p.recordLevel(0, 3, 80, 'S').grade).toBe('S');
+    });
+
+    test('guardados antiguos reciben los contadores nuevos', () => {
+        const p = new Progress(memoryStorage({ freddyProgress: JSON.stringify({ stats: { stomps: 7 } }) }));
+        expect(p.data.stats).toEqual({ stomps: 7, parries: 0 });
+    });
+});
+
+describe('Nota del nivel', () => {
+    const perfect = { collected: 10, total: 10, hits: 0, seconds: 50, par: 60, maxCombo: 5 };
+
+    test('nivel perfecto: S', () => {
+        expect(levelGrade(perfect)).toBe('S');
+    });
+
+    test('nada recogido, 3 golpes y el doble de tiempo: D', () => {
+        expect(levelGrade({ collected: 0, total: 10, hits: 3, seconds: 120, par: 60, maxCombo: 0 })).toBe('D');
+    });
+
+    test('cada golpe recibido baja la nota', () => {
+        expect(levelGrade({ ...perfect, hits: 1, maxCombo: 4 })).toBe('A');
+        expect(levelGrade({ ...perfect, hits: 2, maxCombo: 1 })).toBe('B');
+    });
+
+    test('pasarse de la referencia de tiempo resta poco a poco', () => {
+        expect(levelGrade({ ...perfect, seconds: 75 })).toBe('S');
+        expect(levelGrade({ ...perfect, seconds: 120 })).toBe('A');
+    });
+
+    test('las notas dan más puntos cuanto mejores', () => {
+        expect(GRADE_BONUS.S).toBeGreaterThan(GRADE_BONUS.A);
+        expect(GRADE_BONUS.A).toBeGreaterThan(GRADE_BONUS.B);
+        expect(GRADE_BONUS.D).toBe(0);
     });
 });
