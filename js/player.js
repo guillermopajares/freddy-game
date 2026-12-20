@@ -12,6 +12,12 @@ const ULT_TIME = 600; // 10 s transformado
 const ULT_AURA = ['#e53935', '#1e88e5']; // colores de la ulti si el personaje no trae `aura`
 const REVERT_FRAMES = 90; // ulti `revert`: vuelve a donde pisaba hace 1,5 s
 const SHIELD_REGEN = 120; // ulti `shieldRegen`: el escudo vuelve a los 2 s de romperse
+const CHAIN_WINDOW = 30; // frames, tras acabar un swing que acertó, para encadenar el siguiente golpe
+const MELEE_BUFFER = 10; // frames que se recuerda un golpe pulsado antes de poder darlo
+const FINISHER_BONUS = 2; // daño extra del tercer golpe de la cadena (remate)
+const WALL_SLIDE = 3; // velocidad máxima de caída pegado a una pared
+const APEX_GRAVITY = 0.3; // gravedad cerca de la cima con el salto mantenido (0.5 normal)
+const POUND_SPEED = 15; // picado: velocidad de caída al pulsar abajo en el aire
 
 class Player {
     // stats.character: entrada de CHARACTERS (sin ella, Freddy).
@@ -61,7 +67,17 @@ class Player {
         this.jumpBuffer = 0;
         this.jumpHeld = false; // salto iniciado por el jugador que aún se puede cortar
 
+        this.holdingJump = false;
+        this.wallSliding = false; // bajando despacio pegado a una pared (el juego pone polvo)
+        this.skid = false; // frenada al cambiar de sentido corriendo este frame (el juego pone polvo)
+        this.pounding = false; // en picado
+        this.pounded = false; // ha aterrizado del picado este frame (el juego crea la onda de choque)
+        this.squash = 0; // >0 estirado (salto), <0 aplastado (aterrizaje); solo visual
+
         this.attackCooldown = 0;
+        this.comboStep = 0; // golpe de la cadena (1-3); el 3 es el remate
+        this.chainTimer = 0; // >0: el siguiente golpe encadena
+        this.meleeBuffer = 0;
         this.action = null; // { name: 'throw' | 'melee' | 'hurt' | 'downed' | 'land', timer, duration }
         this.charge = 0;
         this.meleeHits = new Set();
@@ -89,7 +105,17 @@ class Player {
     }
 
     get meleeDamage() {
-        return (this.powers.gold > 0 ? 3 : 2) + (this.form.punch || 0);
+        return (this.powers.gold > 0 ? 3 : 2) + (this.form.punch || 0) + (this.finisher ? FINISHER_BONUS : 0);
+    }
+
+    // Tercer golpe de la cadena: más daño, más alcance y lanza al enemigo.
+    get finisher() {
+        return !!this.action && this.action.name === 'melee' && this.comboStep === 3;
+    }
+
+    // El juego avisa cuando el golpe toca a alguien: abre la ventana para encadenar el siguiente.
+    meleeLanded() {
+        this.chainTimer = CHAIN_WINDOW;
     }
 
     // Dani: su dash es una embestida en coche que daña a lo que atropella (y el de Tony con la ulti).
@@ -138,6 +164,12 @@ class Player {
         if (this.invincibleTimer > 0) this.invincibleTimer--;
         if (this.attackCooldown > 0) this.attackCooldown--;
         if (this.dashCooldown > 0) this.dashCooldown--;
+        if (this.chainTimer > 0 && !(this.action && this.action.name === 'melee')) this.chainTimer--;
+        this.squash *= 0.8;
+        if (Math.abs(this.squash) < 0.01) this.squash = 0;
+        this.pounded = false;
+        this.skid = false;
+        this.wallSliding = false;
         if (this.powers.triple > 0) this.powers.triple--;
         if (this.powers.gold > 0) this.powers.gold--;
         if (this.powers.turbo > 0) this.powers.turbo--;
@@ -158,7 +190,9 @@ class Player {
         }
 
         const wasOnGround = this.onGround;
-        this.velocityY += 0.5;
+        // Flota un poco en la cima si mantiene el salto: más tiempo para apuntar el aterrizaje
+        const apex = this.holdingJump && !this.onGround && Math.abs(this.velocityY) < 1.5;
+        this.velocityY += apex ? APEX_GRAVITY : 0.5;
         const fallSpeed = this.velocityY;
         this.x += this.velocityX;
         this.y += this.velocityY;
@@ -166,8 +200,14 @@ class Player {
         if (this.ground && this.ground.vx) this.x += this.ground.vx;
         this.x = Math.max(level.leftWall, Math.min(level.width - this.width, this.x));
 
-        this.landed = this.onGround && !wasOnGround && fallSpeed > 9;
+        const touchdown = this.onGround && !wasOnGround;
+        this.landed = touchdown && fallSpeed > 9;
         this.respawned = false;
+        if (touchdown && this.pounding) {
+            this.pounding = false;
+            this.pounded = !this.dead;
+        }
+        if (this.landed) this.squash = -Math.min(0.35, fallSpeed / 40);
         if (this.landed && !this.action && !this.dead) this.action = { name: 'land', timer: 8, duration: 8 };
 
         this.projectiles.forEach(p => p.update());
@@ -176,6 +216,7 @@ class Player {
         if (this.y > 760 && !this.dead) {
             this.invincibleTimer = 0;
             this.dashTimer = 0;
+            this.pounding = false;
             this.shield = false;
             this.takeDamage(1, this.x);
             if (!this.dead && !this.reverted) {
@@ -225,6 +266,7 @@ class Player {
             this.dashTimer = car ? RAM_TIME : this.form.dash ? 22 : 14;
             this.dashCooldown = this.form.dashCooldown ?? (car ? 90 : this.form.dash ? 36 : 50);
             this.meleeHits.clear();
+            this.pounding = false;
             Sound.play('dash');
         }
 
@@ -242,6 +284,9 @@ class Player {
             if (this.powers.turbo > 0) speed *= 1.3;
             if (crouch) speed *= 0.5; // andar agachado
             if (dir) {
+                if (this.onGround && dir === -Math.sign(this.velocityX) && Math.abs(this.velocityX) >= speed * 0.8) {
+                    this.skid = true;
+                }
                 this.velocityX = dir * speed;
                 this.facing = dir;
             } else if (this.onGround) {
@@ -254,15 +299,24 @@ class Player {
 
         if (stunned) return;
 
-        // Caída rápida
-        if (!this.onGround && input.isPressed('down')) {
-            this.velocityY = 15;
+        // Pegado a una pared y empujando hacia ella: baja despacio (desde ahí se salta de pared)
+        const pushing = (right ? 1 : 0) - (left ? 1 : 0);
+        if (this.touchingWall !== 0 && pushing === this.touchingWall && this.velocityY > 0 && this.dashTimer === 0) {
+            this.velocityY = Math.min(this.velocityY, WALL_SLIDE);
+            this.wallSliding = true;
+        }
+
+        // Picado: cae en vertical y al aterrizar crea una onda de choque (Game)
+        if (!this.onGround && input.isPressed('down') && this.dashTimer === 0) {
+            this.velocityY = POUND_SPEED;
+            this.pounding = true;
         }
 
         // Salto que perdona: vale unos frames después de salir del borde (coyote) y se recuerda si
         // se pulsa justo antes de aterrizar (buffer). Soltarlo mientras sube da un salto corto.
         this.coyote = this.onGround ? COYOTE_TIME : Math.max(0, this.coyote - 1);
         const jumpPressed = input.isPressed('jump');
+        this.holdingJump = input.isDown('jump');
         const jumpForce = this.powers.turbo > 0 ? this.jumpForce * 1.12 : this.jumpForce;
         this.jumpBuffer = jumpPressed ? JUMP_BUFFER : Math.max(0, this.jumpBuffer - 1);
         if (this.jumpBuffer > 0 && this.coyote > 0) {
@@ -272,6 +326,8 @@ class Player {
             this.jumpBuffer = 0;
             this.jumpsLeft = this.maxJumps - 1;
             this.jumpHeld = true;
+            this.squash = 0.25;
+            this.pounding = false;
             Sound.play('jump');
         } else if (jumpPressed && this.touchingWall !== 0) {
             this.velocityY = jumpForce * 0.9;
@@ -281,12 +337,16 @@ class Player {
             this.jumpsLeft = this.maxJumps - 1;
             this.jumpBuffer = 0;
             this.jumpHeld = true;
+            this.squash = 0.25;
+            this.pounding = false;
             Sound.play('jump');
         } else if (jumpPressed && this.jumpsLeft > 0) {
             this.velocityY = jumpForce * 0.8;
             this.jumpsLeft--;
             this.jumpBuffer = 0;
             this.jumpHeld = true;
+            this.squash = 0.25;
+            this.pounding = false;
             Sound.play('doubleJump');
         }
         if (this.velocityY >= 0) this.jumpHeld = false;
@@ -306,10 +366,17 @@ class Player {
             this.charge = 0;
         }
 
-        if (input.isPressed('melee') && this.attackCooldown === 0) {
+        // Golpe: si el anterior acertó, encadena (1 → 2 → 3, el remate). Se recuerda pulsado unos frames para
+        // que machacar el botón al ritmo del swing no pierda golpes.
+        this.meleeBuffer = input.isPressed('melee') ? MELEE_BUFFER : Math.max(0, this.meleeBuffer - 1);
+        if (this.meleeBuffer > 0 && this.attackCooldown === 0) {
+            this.meleeBuffer = 0;
+            this.comboStep = this.chainTimer > 0 ? this.comboStep % 3 + 1 : 1;
+            this.chainTimer = 0;
+            const finisher = this.comboStep === 3;
             this.charge = 0;
-            this.attackCooldown = 26;
-            this.action = { name: 'melee', timer: 22, duration: 22 };
+            this.attackCooldown = finisher ? 30 : 22;
+            this.action = { name: 'melee', timer: finisher ? 24 : 20, duration: finisher ? 24 : 20 };
             this.meleeHits.clear();
             Sound.play('melee');
         }
@@ -340,7 +407,7 @@ class Player {
         if (!this.action || this.action.name !== 'melee') return null;
         const progress = 1 - this.action.timer / this.action.duration;
         if (progress < 0.25 || progress > 0.85) return null;
-        const reach = (this.powers.gold > 0 ? 110 : 75) + (this.form.reach || 0);
+        const reach = (this.powers.gold > 0 ? 110 : 75) + (this.form.reach || 0) + (this.finisher ? 15 : 0);
         const y = this.y + 20;
         const height = this.height - 20;
         // Ulti `mirror`: su doble golpea a la vez por detrás
@@ -355,6 +422,8 @@ class Player {
         const dir = this.x + this.width / 2 < fromX ? -1 : 1;
         this.charge = 0;
         this.dashTimer = 0;
+        this.pounding = false;
+        this.chainTimer = 0;
 
         if (this.ultTimer > 0 && this.form.revert && this.history.length) {
             const back = this.history[0];
@@ -403,9 +472,9 @@ class Player {
         return 'idle';
     }
 
-    // carSheet: hoja del coche de Dani (solo se usa mientras embiste).
-    draw(ctx, sheet, carSheet) {
-        this.projectiles.forEach(p => p.draw(ctx));
+    // carSheet: hoja del coche de Dani (solo se usa mientras embiste). itemSheet: emojis devueltos con el parry.
+    draw(ctx, sheet, carSheet, itemSheet) {
+        this.projectiles.forEach(p => p.draw(ctx, itemSheet));
         const scale = this.form.scale || PLAYER_SCALE;
 
         const name = this.getAnimation();
@@ -423,6 +492,12 @@ class Player {
         const cx = this.x + this.width / 2;
         const bottom = this.y + this.height;
         ctx.save();
+        if (this.squash) {
+            // Estirar al saltar, aplastar al aterrizar: escala alrededor de los pies (la caja no cambia)
+            ctx.translate(cx, bottom);
+            ctx.scale(1 - this.squash * 0.5, 1 + this.squash);
+            ctx.translate(-cx, -bottom);
+        }
         if (this.invincibleTimer > 0 && Math.floor(this.invincibleTimer / 5) % 2 === 0) {
             ctx.globalAlpha = 0.45;
         }
@@ -475,9 +550,36 @@ class Player {
             ctx.restore();
         }
 
+        if (this.getMeleeBounds()) this.drawSwoosh(ctx);
         if (this.charge > 0) this.drawChargeMeter(ctx);
         if (this.sensing && !this.dead) this.drawSpiderSense(ctx, cx);
         if (this.ultTimer > 0 && this.form.drone && !this.dead) this.drawDrone(ctx);
+    }
+
+    // Estela del golpe en la parte activa del swing: blanca, naranja en el remate (cada paso barre a una altura).
+    drawSwoosh(ctx) {
+        const progress = 1 - this.action.timer / this.action.duration;
+        const reach = (this.powers.gold > 0 ? 110 : 75) + (this.form.reach || 0) + (this.finisher ? 15 : 0);
+        const cx = this.x + this.width / 2;
+        const cy = this.y + this.height * (this.comboStep === 2 ? 0.62 : 0.45);
+        const sweep = (progress - 0.25) / 0.6; // 0-1 en la parte activa
+        const from = this.comboStep === 2 ? 0.6 : -0.9;
+        const to = this.comboStep === 2 ? -0.9 : 0.7;
+        const a = from + (to - from) * sweep;
+        const dirs = this.form.mirror ? [1, -1] : [this.facing];
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (const dir of dirs) {
+            ctx.strokeStyle = this.finisher ? 'rgba(255, 152, 0, 0.85)' : this.powers.gold > 0 ? 'rgba(255, 215, 0, 0.8)' : 'rgba(255, 255, 255, 0.7)';
+            ctx.lineWidth = this.finisher ? 9 : 6;
+            ctx.beginPath();
+            const r = reach * 0.75;
+            const start = dir === 1 ? Math.min(from, a) : Math.PI - Math.min(from, a);
+            const end = dir === 1 ? Math.max(from, a) : Math.PI - Math.max(from, a);
+            ctx.arc(cx + dir * 10, cy, r, Math.min(start, end), Math.max(start, end));
+            ctx.stroke();
+        }
+        ctx.restore();
     }
 
     // Dron de la ulti `drone`: cuerpo redondo con una luz que parpadea y dos hélices.

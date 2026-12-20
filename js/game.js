@@ -7,6 +7,10 @@ const ELITE_TINT = 'rgba(220, 0, 60, 0.35)';
 const FREEZE_BOSS = 240;
 const DRONE_RATE = 30;
 const MAGNET_RANGE = 450;
+const POUND_RADIUS = 100; // px a cada lado de los pies que alcanza la onda del picado
+const COMBO_TIME = 180; // frames para encadenar la siguiente muerte del combo
+// Rango del combo que se ve junto al contador (índice = combo, tope en el último).
+const COMBO_RANKS = ['', '', '¡BIEN!', '¡GENIAL!', '¡BRUTAL!', '¡IMPARABLE!'];
 const BACKGROUNDS = ['bg_00', 'bg_01', 'bg_02', 'bg_03', 'bg_04', 'bg_05'];
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches;
 const BLANK_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -243,32 +247,43 @@ class Game {
     bindSettings() {
         const s = this.progress.settings;
         const volume = document.getElementById('opt-volume');
+        const music = document.getElementById('opt-music');
+        const sfx = document.getElementById('opt-sfx');
         const shake = document.getElementById('opt-shake');
         const flash = document.getElementById('opt-flash');
         const difficulty = document.getElementById('opt-difficulty');
         const cabinet = document.getElementById('opt-cabinet');
         const crt = document.getElementById('opt-crt');
         volume.value = s.volume;
+        music.value = s.music;
+        sfx.value = s.sfx;
         shake.checked = s.shake;
         flash.checked = s.flash;
         difficulty.value = s.difficulty;
         cabinet.value = s.cabinet;
         crt.checked = s.crt;
-        Sound.setVolume(s.volume / 100);
+        const applyVolumes = () => {
+            Sound.setVolume(s.volume / 100);
+            Sound.setMusicVolume(s.music / 100);
+            Sound.setSfxVolume(s.sfx / 100);
+        };
+        applyVolumes();
 
         const onChange = (e) => {
             s.volume = Number(volume.value);
+            s.music = Number(music.value);
+            s.sfx = Number(sfx.value);
             s.shake = shake.checked;
             s.flash = flash.checked;
             s.difficulty = difficulty.value;
             s.cabinet = cabinet.value;
             s.crt = crt.checked;
-            Sound.setVolume(s.volume / 100);
+            applyVolumes();
             this.progress.save();
             if (this.onLayoutChange) this.onLayoutChange(); // main.js recoloca el mueble
             if (e.type === 'change') e.target.blur(); // que Espacio/flechas vuelvan al juego
         };
-        [volume, shake, flash, difficulty, cabinet, crt].forEach(el => {
+        [volume, music, sfx, shake, flash, difficulty, cabinet, crt].forEach(el => {
             el.addEventListener('input', onChange);
             el.addEventListener('change', onChange);
         });
@@ -423,7 +438,9 @@ class Game {
     moveSelection(step) {
         const items = this.menuItems();
         const i = items.indexOf(this.selected);
-        this.select(items[Math.max(0, Math.min(items.length - 1, i + step))]);
+        const next = items[Math.max(0, Math.min(items.length - 1, i + step))];
+        if (next !== this.selected) Sound.play('uiMove');
+        this.select(next);
     }
 
     // ←/→: ajusta volumen y dificultad; en el resto pasa al vecino (botones en fila).
@@ -443,6 +460,7 @@ class Game {
     activateSelection() {
         const el = this.selected;
         if (!el || !this.menuItems().includes(el)) return;
+        Sound.play('uiAccept');
         if (el === this.nameInput) el.focus();
         else if (el.tagName === 'BUTTON' || el.tagName === 'SUMMARY' || el.type === 'checkbox') el.click();
         if (el.tagName === 'SUMMARY') this.select(el);
@@ -454,6 +472,7 @@ class Game {
         if (!open) return false;
         const target = (this.selected && this.selected.closest('details[open]')) || open;
         target.open = false;
+        Sound.play('uiBack');
         this.select(target.querySelector('summary'));
         return true;
     }
@@ -536,7 +555,8 @@ class Game {
 
     showMenu() {
         this.state = 'menu';
-        Sound.music(null);
+        Sound.music('menu');
+        Sound.ambience([]);
         const { unlocked, highScore } = this.progress.data;
         const playable = Math.min(unlocked, levels.length);
         const levelButtons = [];
@@ -673,19 +693,36 @@ class Game {
         else this.showStory(next, this.playerStats());
     }
 
+    // Segundos de referencia para la nota: ~40 px/s de avance más 45 s si hay jefe (o los del nivel).
+    parTime() {
+        return this.level.par || Math.round(this.level.width / 40 + (this.level.boss ? 45 : 0));
+    }
+
     showLevelComplete() {
         this.state = 'levelComplete';
         Sound.music(null);
+        Sound.ambience([]);
+        Sound.play('levelClear');
 
         const stars = this.collectedCount >= this.totalCollectibles ? 3 :
                       this.collectedCount >= this.totalCollectibles * 0.6 ? 2 : 1;
         const time = this.levelTime / 60;
-        const best = this.progress.recordLevel(this.currentLevel, stars, time);
+        const grade = levelGrade({
+            collected: this.collectedCount, total: this.totalCollectibles, hits: this.player.hitsTaken,
+            seconds: time, par: this.parTime(), maxCombo: this.maxCombo,
+        });
+        const bonus = GRADE_BONUS[grade];
+        this.player.score += bonus;
+        const best = this.progress.recordLevel(this.currentLevel, stars, time, grade);
         this.progress.data.unlocked = Math.min(levels.length, this.progress.data.unlocked);
         this.progress.recordScore(this.player.score);
 
-        if (this.player.hitsTaken === 0) this.unlockAchievement('noDamage');
+        if (this.player.hitsTaken === 0) {
+            this.unlockAchievement('noDamage');
+            Sound.voice('flawless');
+        }
         if (stars === 3) this.unlockAchievement('allStars');
+        if (grade === 'S') this.unlockAchievement('rankS');
         if (!this.stolen && this.level.enemies.some(e => e.type === 'Error404')) this.unlockAchievement('noSteal');
         if (this.currentLevel === 0 && time < 60) this.unlockAchievement('speedrun');
 
@@ -693,18 +730,21 @@ class Game {
             titleClass: 'level-complete-title',
             title: '¡NIVEL SUPERADO!',
             text: IS_TOUCH ? '' : 'ESPACIO o ENTER para seguir',
-            score: `Puntos: ${this.player.score} · Tiempo: ${formatTime(time)} (mejor ${formatTime(best.time)})`,
+            score: `Puntos: ${this.player.score}${bonus ? ` (nota +${bonus})` : ''} · Tiempo: ${formatTime(time)} ` +
+                `(mejor ${formatTime(best.time)}) · Combo máx. x${this.maxCombo}`,
             buttons: [{ label: 'Siguiente', action: () => this.nextLevel() }],
         });
         this.overlayStars.innerHTML = Array(3).fill(0).map((_, i) =>
             `<span class="${i < stars ? 'star-filled' : 'star-empty'}">★</span>`
-        ).join('');
+        ).join('') + `<span class="grade grade-${grade}" title="Nota del nivel (mejor: ${best.grade})">${grade}</span>`;
     }
 
     showGameOver() {
         this.state = 'gameOver';
         Sound.music(null);
+        Sound.ambience([]);
         Sound.play('gameOver');
+        Sound.voice('gameOver');
         this.progress.recordScore(this.player.score);
         this.showOverlay({
             titleClass: 'game-over-title',
@@ -722,7 +762,9 @@ class Game {
     showVictory() {
         this.state = 'victory';
         Sound.music(null);
+        Sound.ambience([]);
         Sound.play('victory');
+        Sound.voice('youWin');
         this.progress.recordScore(this.player.score);
         if (this.progress.settings.difficulty === 'hard') this.unlockAchievement('hardWin');
         this.showOverlay({
@@ -843,6 +885,9 @@ class Game {
         this.stolen = false;
         this.combo = 0;
         this.comboTimer = 0;
+        this.maxCombo = 0;
+        this.stepTimer = 0;
+        this.introTimer = 75; // el locutor dice «ready» al entrar y «fight» al acabar
         const flood = this.level.flood;
         this.flood = flood && {
             x: -400,
@@ -860,7 +905,9 @@ class Game {
         this.state = 'playing';
         this.hideOverlay();
         this.announce(this.level.name);
-        Sound.music('level');
+        Sound.music(levelIndex % 2 ? 'level2' : 'level');
+        Sound.ambience([this.level.ambience]);
+        Sound.voice('ready');
         this.updateHUD();
     }
 
@@ -893,6 +940,7 @@ class Game {
         if (this.state === 'select') {
             const dir = (input.isPressed('right') ? 1 : 0) - (input.isPressed('left') ? 1 : 0);
             if (dir) {
+                Sound.play('uiMove');
                 const ids = Object.keys(CHARACTERS);
                 this.progress.settings.character = ids[(ids.indexOf(this.character) + dir + ids.length) % ids.length];
                 this.newGame(this.pendingLevel.index);
@@ -946,10 +994,9 @@ class Game {
         if (this.spaceLock) this.input.justPressed.Space = false;
         player.update(this.input, level);
         if (this.spaceLock && !this.input.isDown('Space')) this.spaceLock = false;
-        if (player.landed) {
-            this.spawnDust(player.x + player.width / 2, player.y + player.height);
-            Sound.play('land');
-        }
+        Sound.listenerX = this.camX + 480;
+        if (this.introTimer > 0 && --this.introTimer === 0) Sound.voice('fight');
+        this.updatePlayerFeedback();
         if (player.transformed) {
             const ult = player.character.ultimate;
             const cx = player.x + player.width / 2;
@@ -958,7 +1005,6 @@ class Game {
             if (ult.name) this.announce(`¡${ult.name}!`);
             this.triggerScreenShake(10);
             this.triggerFlash();
-            if (ult.tests) this.runTests();
             if (ult.redesign) this.redesign();
         }
         const ult = player.ultTimer > 0 ? player.form : {};
@@ -1030,6 +1076,117 @@ class Game {
         this.input.clear();
     }
 
+    // Polvo, pasos, onda del picado y latido de la última vida (lo que Player marca con banderas de un frame).
+    updatePlayerFeedback() {
+        const player = this.player;
+        const cx = player.x + player.width / 2;
+        const feet = player.y + player.height;
+        if (player.pounded) {
+            this.poundShockwave();
+        } else if (player.landed) {
+            this.spawnDust(cx, feet);
+            Sound.play('land', { x: cx });
+        }
+        if (player.skid) this.spawnDust(cx - player.facing * 14, feet);
+        if (player.wallSliding && this.levelTime % 6 === 0) {
+            const side = player.touchingWall === 1 ? player.x + player.width : player.x;
+            this.spawnParticles(side, player.y + 20, 'rgba(220, 210, 190, 0.8)', 2, 3);
+        }
+        // Pasos: más seguidos con la poción turbo; el primero suena nada más arrancar
+        const walking = player.onGround && player.velocityX !== 0 && player.dashTimer === 0 && !player.dead;
+        if (!walking) {
+            this.stepTimer = 12;
+        } else if (++this.stepTimer >= (player.powers.turbo > 0 ? 10 : 16)) {
+            this.stepTimer = 0;
+            Sound.play('step', { x: cx });
+        }
+        if (player.lives === 1 && !player.dead && this.levelTime % 55 === 0) Sound.play('heartbeat');
+    }
+
+    // Aterrizaje del picado: daña y aturde a los enemigos del mismo suelo cerca de los pies.
+    poundShockwave() {
+        const player = this.player;
+        const cx = player.x + player.width / 2;
+        const feet = player.y + player.height;
+        Sound.play('pound', { x: cx });
+        this.triggerScreenShake(9);
+        for (const dir of [-1, 1]) {
+            for (let i = 0; i < 6; i++) {
+                this.particles.push(this.dustPuff(cx + dir * i * 14, feet - 4, dir * (2 + i * 0.6)));
+            }
+        }
+        this.particles.push(this.shockRing(cx, feet));
+        this.enemies.forEach(e => {
+            if (e.dying) return;
+            const near = Math.abs(e.x + e.width / 2 - cx) < POUND_RADIUS + e.width / 2;
+            if (!near || Math.abs(e.y + e.height - feet) > 40) return;
+            this.hitEnemy(e, 2, '#d7ccc8', cx);
+            if (!e.isBoss && !e.dying) e.stun = Math.max(e.stun, 40);
+        });
+    }
+
+    dustPuff(x, y, vx) {
+        return {
+            x, y, vx, life: 26, size: 6 + Math.random() * 5,
+            update() { this.x += this.vx; this.vx *= 0.9; this.y -= 0.4; this.size += 0.4; this.life--; },
+            draw(ctx) {
+                ctx.globalAlpha = this.life / 26 * 0.7;
+                ctx.fillStyle = '#d7ccc8';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            },
+        };
+    }
+
+    // Elipse que se abre a ras de suelo (onda de choque).
+    shockRing(x, y) {
+        return {
+            x, y, life: 18,
+            update() { this.life--; },
+            draw(ctx) {
+                const t = 1 - this.life / 18;
+                ctx.save();
+                ctx.globalAlpha = 1 - t;
+                ctx.strokeStyle = '#fff3e0';
+                ctx.lineWidth = 5 * (1 - t) + 1;
+                ctx.beginPath();
+                ctx.ellipse(this.x, this.y, 20 + t * POUND_RADIUS, 6 + t * 12, 0, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            },
+        };
+    }
+
+    // Chispa de impacto: rayos blancos (o del color dado) que se abren y se apagan en pocos frames.
+    spawnSpark(x, y, color = '#fff', big = false) {
+        const rays = big ? 10 : 7;
+        const angle = Math.random() * Math.PI;
+        this.particles.push({
+            x, y, life: big ? 12 : 9, max: big ? 12 : 9,
+            update() { this.life--; },
+            draw(ctx) {
+                const t = 1 - this.life / this.max;
+                const inner = (big ? 10 : 6) + t * 18;
+                const outer = inner + (big ? 26 : 16) * (1 - t);
+                ctx.save();
+                ctx.globalAlpha = 1 - t * 0.6;
+                ctx.strokeStyle = color;
+                ctx.lineWidth = big ? 4 : 3;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                for (let i = 0; i < rays; i++) {
+                    const a = angle + i * Math.PI * 2 / rays;
+                    ctx.moveTo(this.x + Math.cos(a) * inner, this.y + Math.sin(a) * inner);
+                    ctx.lineTo(this.x + Math.cos(a) * outer, this.y + Math.sin(a) * outer);
+                }
+                ctx.stroke();
+                ctx.restore();
+            },
+        });
+    }
+
     // Freddy entra por la puerta: tira de la cisterna y la pantalla funde a negro.
     startExit() {
         this.state = 'exiting';
@@ -1037,6 +1194,7 @@ class Game {
         this.player.score += 50 * this.player.lives;
         this.progress.save(); // pisotones acumulados
         Sound.music(null);
+        Sound.ambience([]);
         Sound.play('flush');
     }
 
@@ -1065,6 +1223,7 @@ class Game {
             this.announce('¡LA RIADA! ¡CORRE!');
             this.triggerScreenShake(10);
             Sound.play('flood');
+            Sound.ambience([this.level.ambience, 'flood']);
         }
         flood.x = Math.min(flood.stopX, flood.x + flood.speed);
 
@@ -1134,32 +1293,41 @@ class Game {
         }
     }
 
-    // Ulti de Rober: un assert contra cada bug en pantalla. Los normales caen; los jefes se llevan un buen golpe.
-    runTests() {
-        const visible = this.visibleEnemies();
-        for (const e of visible) {
-            this.spawnText(e.x + e.width / 2, e.y - 20, '✔ PASS');
-            this.hitEnemy(e, e.isBoss ? 6 : 99, '#43a047', this.player.x + this.player.width / 2);
-        }
-        this.spawnText(this.player.x + this.player.width / 2, this.player.y - 40,
-            visible.length ? `${visible.length} TESTS EN VERDE` : 'NINGÚN BUG A LA VISTA');
-    }
-
-    hitEnemy(enemy, damage, color, fromX) {
+    // finisher: remate de la cadena de golpes (más retroceso; si mata, el enemigo sale despedido).
+    hitEnemy(enemy, damage, color, fromX, finisher = false) {
         const killed = enemy.takeDamage(damage, fromX);
         const cx = enemy.x + enemy.width / 2;
         const cy = enemy.y + enemy.height / 2;
+        const dir = fromX === undefined ? 0 : Math.sign(cx - fromX);
         this.spawnParticles(cx, cy, color);
-        this.hitstop = Math.max(this.hitstop, killed ? 6 : 3);
+        // La chispa sale en el lado del enemigo por el que entra el golpe
+        this.spawnSpark(cx - dir * enemy.width * 0.4, cy - 6, finisher ? '#ffb74d' : '#fff', finisher || killed);
+        this.hitstop = Math.max(this.hitstop, finisher ? 8 : killed ? 6 : 3);
+        if (finisher && !enemy.isBoss) {
+            enemy.knockX = dir * (killed ? 11 : 10);
+            if (killed) enemy.velocityY = -7;
+        }
+        if (finisher) this.triggerScreenShake(9);
         if (!killed) {
-            Sound.play('hit');
+            Sound.play(finisher ? 'hitHeavy' : 'hit', { x: cx });
             return;
         }
 
-        Sound.play('kill');
+        Sound.play(finisher ? 'hitHeavy' : 'kill', { x: cx });
+        if (enemy.isBoss) {
+            // Golpe final: todo se congela un instante con destello y explosión
+            this.hitstop = 24;
+            this.triggerFlash();
+            this.triggerScreenShake(20);
+            Sound.play('bossDown', { x: cx });
+            for (const c of ['#fff', '#ffd54f', '#ff7043']) this.spawnParticles(cx, cy, c, 20, 18);
+        }
         this.player.addUltimate(enemy.isBoss ? 40 : 20);
         this.combo = this.comboTimer > 0 ? this.combo + 1 : 1;
-        this.comboTimer = 180;
+        this.comboTimer = COMBO_TIME;
+        this.maxCombo = Math.max(this.maxCombo, this.combo);
+        if (this.combo === 3) Sound.voice('combo');
+        if (this.combo === 5) Sound.voice('multiKill');
         if (this.combo >= 5) this.unlockAchievement('combo5');
         if (enemy.achievement) this.unlockAchievement(enemy.achievement);
         const points = enemy.score * Math.min(this.combo, 5);
@@ -1207,18 +1375,35 @@ class Game {
                 if (enemy.dying || player.meleeHits.has(enemy)) return;
                 if (!Collision.aabb(melee, enemy.getBounds())) return;
                 player.meleeHits.add(enemy);
-                this.hitEnemy(enemy, player.meleeDamage, '#c0392b', player.x + player.width / 2);
+                player.meleeLanded();
+                this.hitEnemy(enemy, player.meleeDamage, '#c0392b', player.x + player.width / 2, player.finisher);
             });
-            // El desatascador devuelve al vacío los píxeles y babas
+            // Parry: el desatascador devuelve los píxeles, babas y emojis contra quien los lanzó
             this.enemyProjectiles.forEach(p => {
-                if (p.active && Collision.aabb(melee, p.getBounds())) {
-                    p.active = false;
-                    player.score += 10;
-                    this.spawnParticles(p.x, p.y, '#fff');
-                    Sound.play('hit');
-                }
+                if (p.active && Collision.aabb(melee, p.getBounds())) this.parry(p);
             });
         }
+    }
+
+    parry(p) {
+        const player = this.player;
+        p.active = false;
+        const back = new Projectile(p.x, p.y, 0, p.type, 0);
+        // Sale hacia donde mira Freddy, más rápido y algo más recto
+        back.velocityX = player.facing * Math.max(6, Math.abs(p.velocityX) * 1.4);
+        back.direction = player.facing;
+        back.velocityY = -p.velocityY * 0.5;
+        back.damage = 2;
+        back.lifetime = 120;
+        back.reflected = true;
+        player.projectiles.push(back);
+        player.score += 25;
+        player.meleeLanded();
+        this.hitstop = Math.max(this.hitstop, 5);
+        this.spawnSpark(p.x + p.width / 2, p.y + p.height / 2, '#80deea', true);
+        this.spawnText(p.x, p.y - 10, '¡DEVUELTO!');
+        Sound.play('parry', { x: p.x });
+        if (++this.progress.data.stats.parries >= 10) this.unlockAchievement('parry');
     }
 
     // heavy = golpe de jefe: Freddy acaba derribado.
@@ -1246,12 +1431,15 @@ class Game {
             // Pisotón: caer sobre el enemigo le hace daño y rebota.
             const prevBottom = player.y + player.height - player.velocityY;
             if (player.velocityY > 1 && prevBottom <= enemy.y + 12) {
+                const pounding = player.pounding; // en picado el pisotón pega mucho más
                 player.velocityY = -9;
+                player.pounding = false;
                 player.invincibleTimer = Math.max(player.invincibleTimer, 12);
                 player.jumpsLeft = player.maxJumps - 1;
-                Sound.play('stomp');
+                player.squash = 0.3;
+                Sound.play('stomp', { x: player.x + player.width / 2 });
                 if (++this.progress.data.stats.stomps >= 25) this.unlockAchievement('stomper');
-                this.hitEnemy(enemy, 1, '#ffd700');
+                this.hitEnemy(enemy, pounding ? 3 : 1, '#ffd700', undefined, pounding);
                 return;
             }
             // Un jefe que solo camina no hace daño al tocarlo: para pegarle hay que estar pegado a él
@@ -1332,7 +1520,7 @@ class Game {
                 this.spawnText(c.x, c.y, { triple: '¡PAPEL TRIPLE!', gold: '¡DESATASCADOR DORADO!', shield: '¡ESCUDO!' }[c.type]);
                 Sound.play('power');
             } else {
-                Sound.play('coin');
+                Sound.play(c.type === 'star' ? 'star' : 'coin', { x: c.x });
             }
             this.spawnParticles(c.x + c.width / 2, c.y + c.height / 2, '#ffd700');
         });
@@ -1346,7 +1534,7 @@ class Game {
             player.spawnX = c.x - player.width / 2;
             player.spawnY = c.y - player.baseHeight - 10;
             this.spawnText(c.x, c.y - 80, 'CHECKPOINT');
-            Sound.play('checkpoint');
+            Sound.play('checkpoint', { x: c.x });
         });
     }
 
@@ -1371,6 +1559,7 @@ class Game {
             }
             this.triggerScreenShake(10);
             Sound.play('boss');
+            Sound.voice(this.currentLevel === levels.length - 1 ? 'finalRound' : 'prepare');
             Sound.music('boss');
         }
         if (!this.boss) return;
@@ -1378,7 +1567,8 @@ class Game {
         if (this.boss.markedForDeletion) {
             this.boss = null;
             this.announce('¡PUERTA ABIERTA!');
-            Sound.music('level');
+            Sound.play('door', { x: level.exitX });
+            Sound.music(this.currentLevel % 2 ? 'level2' : 'level');
             return;
         }
         // Reabastecimiento: cae papel cada 6 s si no hay paquetes a la vista.
@@ -1539,6 +1729,8 @@ class Game {
                 ctx.fillRect(-10, -10, 980, 740);
                 ctx.globalAlpha = 1;
             }
+            const p = this.player;
+            if (p && p.lives === 1 && !p.dead && this.state === 'playing' && this.progress.settings.flash) this.drawDanger();
             if (this.boss) this.drawBossBar();
             if (this.combo > 1) this.drawCombo();
             if (this.banner) this.drawBanner();
@@ -1560,7 +1752,7 @@ class Game {
         const ult = this.player.ultTimer > 0 && this.ultSheets[this.player.character.ultimate.sheet];
         const sheet = ult || this.sheets[this.character];
         if (this.state !== 'exiting') {
-            this.player.draw(ctx, sheet, this.carSheet);
+            this.player.draw(ctx, sheet, this.carSheet, this.itemSheet);
             return;
         }
         const t = Math.min(1, this.exitTimer / 30);
@@ -1572,7 +1764,7 @@ class Game {
         ctx.translate(doorX, doorY);
         ctx.scale(1 - t * 0.6, 1 - t * 0.6);
         ctx.translate(-doorX, -doorY);
-        this.player.draw(ctx, sheet, this.carSheet);
+        this.player.draw(ctx, sheet, this.carSheet, this.itemSheet);
         ctx.restore();
     }
 
@@ -1616,18 +1808,46 @@ class Game {
         ctx.fillRect(x, y, w * (this.boss.health / this.boss.maxHealth), 10);
     }
 
+    // Contador de combo con su rango y una barra con el tiempo que queda para perderlo.
     drawCombo() {
         const ctx = this.ctx;
+        const level = Math.min(this.combo, 5);
+        const rank = COMBO_RANKS[level];
+        const colors = ['#ff9800', '#ff9800', '#ffc107', '#ff9800', '#ff5722', '#e91e63'];
+        // Late un instante al subir (el temporizador acaba de reiniciarse)
+        const pop = Math.max(0, this.comboTimer - (COMBO_TIME - 10)) / 10;
         ctx.save();
         ctx.globalAlpha = Math.min(1, this.comboTimer / 30);
-        ctx.font = `bold ${22 + Math.min(this.combo, 5) * 3}px sans-serif`;
         ctx.textAlign = 'right';
         ctx.lineWidth = 5;
         ctx.strokeStyle = '#000';
-        ctx.fillStyle = '#ff9800';
+        ctx.fillStyle = colors[level];
+        ctx.font = `bold ${Math.round((22 + level * 3) * (1 + pop * 0.3))}px sans-serif`;
         ctx.strokeText(`COMBO x${this.combo}`, 940, 110);
         ctx.fillText(`COMBO x${this.combo}`, 940, 110);
+        if (rank) {
+            ctx.font = 'bold 18px sans-serif';
+            ctx.fillStyle = '#fff';
+            ctx.strokeText(rank, 940, 134);
+            ctx.fillText(rank, 940, 134);
+        }
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        ctx.fillRect(780, 142, 160, 6);
+        ctx.fillStyle = colors[level];
+        ctx.fillRect(940 - 160 * this.comboTimer / COMBO_TIME, 142, 160 * this.comboTimer / COMBO_TIME, 6);
         ctx.restore();
+    }
+
+    // Última vida: los bordes laten en rojo al ritmo del latido (sin ella si se quitan los destellos).
+    drawDanger() {
+        const ctx = this.ctx;
+        const beat = (this.levelTime % 55) / 55;
+        const pulse = 0.35 + 0.35 * Math.max(0, 1 - beat * 4);
+        const g = ctx.createRadialGradient(480, 360, 260, 480, 360, 620);
+        g.addColorStop(0, 'rgba(200, 0, 0, 0)');
+        g.addColorStop(1, `rgba(200, 0, 0, ${pulse})`);
+        ctx.fillStyle = g;
+        ctx.fillRect(-10, -10, 980, 740);
     }
 
     drawBanner() {

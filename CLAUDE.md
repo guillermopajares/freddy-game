@@ -7,7 +7,7 @@ Plataformas 2D en canvas, ambientado en Rick y Morty: Freddy limpia "bugs" con r
 
 ```bash
 python3 -m http.server 8000      # y abrir http://localhost:8000 (modo normal, carga rápida)
-npm test                         # Jest: física, niveles, progreso, colisiones, proyectiles
+npm test                         # Jest (solo tests/): física, niveles, progreso, sonido, colisiones...
 node --check js/<fichero>.js     # sintaxis rápida tras editar (no hay build que lo detecte)
 ```
 
@@ -28,7 +28,7 @@ Scripts clásicos cargados en orden desde `index.html`; todo son globales (`clas
 | `js/sprite.js` | Coordenadas de frames de las hojas, chroma key, `SpriteSheet` |
 | `js/characters.js` | Frames de los personajes elegibles y del coche de Dani; `CHARACTERS` (escala, stats y ulti de cada uno) |
 | `js/input.js` | Teclado + mando + botones táctiles → acciones (`BINDINGS`: `jump`, `fire`, `melee`, `dash`...) |
-| `js/sound.js` | Efectos y música sintetizados con Web Audio (sin ficheros de audio) |
+| `js/sound.js` | Web Audio: muestras CC0 de `assets/sfx` y `assets/music` (`SFX_BANK`, `VOICES`, `MUSIC_FILES`, `AMBIENCE_FILES`) con síntesis de respaldo |
 | `js/collision.js` | AABB y resolución contra plataformas |
 | `js/projectile.js` | Proyectiles del jugador y enemigos (`PROJECTILE_TYPES`) |
 | `js/enemy.js` | `Enemy` base, `CodeBug`, `Error404`, jefes; `ENEMY_TYPES` |
@@ -106,8 +106,8 @@ Detalles clave:
   `Player.form` = personaje con la ulti encima: leer de ahí `punch/reach/car/dash` y los efectos, no de `character`.
   Cada efecto es un campo (lista en el comentario de `CHARACTERS`): los del propio jugador (`freeAmmo`, `mirror`,
   `revert`, `shieldRegen`, `dashHit`...) en `Player.updateUltimate`/`takeDamage`/`getMeleeBounds`; los que tocan el
-  mundo (`tests`, `redesign` al activarla; `freeze`, `slowmo`, `drone`, `magnet` mientras dura) en `Game`
-  (`runTests`, `redesign`, `updateUltimate`). Solo Dani tiene hoja propia (`game.ultSheets`, no en `sheets`); el resto
+  mundo (`redesign` al activarla; `freeze`, `slowmo`, `drone`, `magnet` mientras dura) en `Game`
+  (`redesign`, `updateUltimate`). Solo Dani tiene hoja propia (`game.ultSheets`, no en `sheets`); el resto
   cambia el `aura`. Sin `name` no sale cartel. No nombrar «Spider Dani» en pantalla.
   Dani tiene además `spiderSense`: rayitas sobre la cabeza y un pitido con un bug cerca (`player.sensing`).
 - **Frases de personaje** (`js/story.js`): `motto` en la selección, `levels` antes de cada nivel, `ending` y `rival`
@@ -121,6 +121,19 @@ Detalles clave:
   el ancho en vertical (`touchScale` en `main.js`). Moverse es una palanca (`data-stick`, `input.js`) que se arrastra sin
   levantar el dedo. Los mandos de juego solo se ven con `<html class="playing">` (lo pone `game.js`). En táctil se
   empieza en Fácil (`new Progress(storage, defaults)`), pensada para el móvil: `mercy` y `hearts` en `DIFFICULTY`.
+- **Audio:** buses `sfx/music/amb/voice` → master → compresor. `Sound.play(name, { x })` elige variante y tono al azar
+  de `SFX_BANK` y panoramiza según `x` respecto a `Sound.listenerX` (centro de cámara, lo pone `Game.update`); pasar `x`
+  solo en sonidos del mundo. Las muestras se piden al desbloquear el audio (primer gesto); con `file://` o si una falla
+  suena `Sound.synth`, así que **todo nombre necesita `case` en `synth`** además de su entrada en el banco
+  (`tests/sound.test.js` lo comprueba recorriendo `js/`). Música por estado (`Sound.music('menu'|'level'|'level2'|'boss'|null)`),
+  ambiente por nivel (`ambience` en los datos de `level.js`; la riada añade `flood`), locutor con `Sound.voice` (baja el
+  resto). Créditos y licencias en `assets/sfx/CREDITOS.md` (todo CC0: Kenney, rubberduck, Juhani Junkala).
+- **Combate:** el golpe encadena 1→2→3 si el anterior acertó (`chainTimer`, `meleeLanded()`); el 3.º es remate
+  (`finisher`: más daño y alcance, lanza al enemigo). Golpear un proyectil enemigo lo devuelve (`Game.parry`). Abajo en el
+  aire = picado (`pounding`); al tocar suelo `pounded` → `Game.poundShockwave`. `Game.updatePlayerFeedback` reúne polvo,
+  pasos, aterrizaje y latido. Los enemigos avisan con «!» (`raiseAlert`, los jefes no).
+- **Nota de nivel:** `levelGrade` (`progress.js`) puntúa objetos, golpes recibidos, tiempo frente a `parTime()` (`par` del
+  nivel o calculado por su ancho) y combo máximo; `GRADE_BONUS` suma puntos y se guarda la mejor nota.
 - **`localStorage` puede lanzar** (modo privado): todo el guardado pasa por `Progress`, que lo tolera.
 - **El ranking online es producción**: no enviar puntuaciones de prueba a `API_URL`. En tests se simula `fetch`;
   en el navegador, interceptar `**/api/**` con Playwright. Si la API falla se muestra el ranking local.
@@ -145,7 +158,8 @@ Detalles clave:
 - **Nuevo objeto:** tipo en `collectible.js` (dibujo o entrada en `ITEM_SPRITES` y `value`) + efecto en `Game.handleCollectibles`.
   Solo `coin/star/heart` cuentan para las estrellas del nivel (`STAR_TYPES`).
 - **Nuevo logro:** entrada en `ACHIEVEMENTS` (`js/progress.js`) + `game.unlockAchievement(id)` donde ocurra.
-- **Nuevo sonido:** `case` en `Sound.play` (`js/sound.js`), sintetizado con `tone`/`noise`.
+- **Nuevo sonido:** fichero CC0 en `assets/sfx/` + entrada en `SFX_BANK` (y en `CREDITOS.md`), y siempre un `case` de
+  respaldo en `Sound.synth` con `tone`/`noise`. `npm test` falla si falta alguno.
 
 ## Despliegue
 

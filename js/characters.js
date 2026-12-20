@@ -54,7 +54,7 @@ const GUILLE_FRAMES = {
     death: [[2088, 1316, 494, 126]],
 };
 
-// Hojas de art/ (Rober: la versión con gorra). anchorX de los golpes = centro de la cabeza.
+// Hojas de art/. anchorX de los golpes = centro de la cabeza.
 const CHARLY_FRAMES = {
     idle: [[40, 42, 228, 628], [306, 44, 234, 626]],
     walk: [[788, 60, 278, 610], [1074, 58, 292, 602]],
@@ -121,22 +121,6 @@ const SERGIO_FRAMES = {
     death: [[2100, 1376, 622, 120]],
 };
 
-const ROBER_FRAMES = {
-    idle: [[60, 56, 174, 586], [354, 56, 174, 586]],
-    walk: [[752, 62, 226, 578], [1006, 62, 224, 580], [1252, 62, 234, 576]],
-    run: [[1618, 84, 370, 556], [1908, 82, 374, 550]],
-    jump: [[2638, 24, 230, 510]],
-    fall: [[2638, 24, 230, 510]],
-    crouch: [[1314, 824, 288, 478]],
-    melee: [[40, 746, 276, 552, 189], [326, 746, 400, 550, 202], [650, 746, 394, 548, 194]],
-    throw: [[650, 746, 394, 548, 194]],
-    hurt: [[1630, 732, 224, 570], [1874, 738, 242, 562]],
-    knock: [[2164, 788, 470, 388]],
-    downed: [[2164, 788, 470, 388]],
-    land: [[2398, 100, 226, 542]],
-    death: [[2598, 1170, 532, 134]],
-};
-
 // Los puñetazos y dos pasos se tocan por los pies: cortes rectos donde menos figura hay (la zapatilla
 // de atrás de los golpes pierde la punta).
 const ALVARO_FRAMES = {
@@ -195,7 +179,7 @@ const ELENA_FRAMES = {
 // ultimate: transformación de ULT_TIME frames al llenar la barra. Sus campos se ponen encima del personaje
 // (Player.form). `name`: cartel al activarla (sin él, no hay cartel). `sheet`: hoja propia (la de Dani tiene su
 // misma maqueta); sin ella se queda con la suya y solo cambia el `aura`. Efectos (los aplican Player y Game):
-//   tests: golpea a todo lo que se ve · powers: dorado y triple · freeAmmo: el papel no gasta
+//   powers: dorado y triple · freeAmmo: el papel no gasta
 //   mirror: el golpe sale a los dos lados · revert: si le dan, vuelve a donde estaba hace un momento sin daño
 //   freeze: enemigos quietos · drone: dron que dispara solo · magnet: atrae objetos · slowmo: enemigos a cámara lenta
 //   shieldRegen: escudo que se recarga · dashHit: el dash golpea · redesign: los bugs a la vista pasan a monedas
@@ -240,11 +224,6 @@ const CHARACTERS = {
         name: 'Sergio', frames: SERGIO_FRAMES, scale: 0.165, speed: 4.6,
         desc: 'El más rápido de todos. Ulti: los enemigos van a cámara lenta',
         ultimate: { name: 'BULLET TIME', slowmo: true, aura: ['#76ff03', '#212121'] },
-    },
-    rober: {
-        name: 'Rober', frames: ROBER_FRAMES, scale: 0.188, speed: 3.9, jumpForce: -12.6,
-        desc: 'Ágil. Ulti: lanza los tests contra todos los bugs a la vista',
-        ultimate: { name: 'TODO EN VERDE', tests: true, punch: 2, aura: ['#43a047', '#c6ff00'] },
     },
     alvaro: {
         name: 'Álvaro', frames: ALVARO_FRAMES, scale: 0.175, speed: 3.8, punch: 1,

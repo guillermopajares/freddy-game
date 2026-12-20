@@ -6,3 +6,4 @@ __pycache__/
 # Salidas sueltas de análisis de sprites; los recursos del juego van en assets/
 /*.png
 api/
+.claude/worktrees/
