@@ -7,3 +7,5 @@ __pycache__/
 /*.png
 api/
 .claude/worktrees/
+# Copia del juego para Capacitor (npm run build:www)
+/www/
