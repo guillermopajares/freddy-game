@@ -161,6 +161,15 @@ Detalles clave:
 - **Nuevo sonido:** fichero CC0 en `assets/sfx/` + entrada en `SFX_BANK` (y en `CREDITOS.md`), y siempre un `case` de
   respaldo en `Sound.synth` con `tone`/`noise`. `npm test` falla si falta alguno.
 
+## APK de Android (Capacitor)
+
+- `npm run apk` → `android/app/build/outputs/apk/debug/app-debug.apk` (debug, firmado con la clave de depuración).
+  Copia a `www/` (ignorado) solo `index.html`, `manifest.webmanifest`, `css/`, `js/` sin `assets.js` y `assets/`
+  (`tools/build-www.js`), sincroniza con `npx cap sync android` y compila con Gradle. Necesita JDK 21 y `ANDROID_HOME`.
+- La app se sirve desde `https://localhost`, así que carga las imágenes sueltas como por http.
+- Lo propio de Android va en `android/`: horizontal (`sensorLandscape` en el manifiesto), pantalla completa inmersiva
+  (`MainActivity`) e iconos sacados de `assets/freddy_face.png`. No regenerar `android/` con `cap add`: se perderían.
+
 ## Despliegue
 
 - `.github/workflows/test.yml`: tests en cada push/PR.
